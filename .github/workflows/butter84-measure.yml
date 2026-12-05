@@ -1,0 +1,18 @@
+name: Butter84 processor measurements
+on:
+  push:
+    paths: [tests/Butter84Measure.cpp, .github/workflows/butter84-measure.yml, CharacterRack.cpp]
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -A x64
+      - run: cmake --build build --config Release --target Butter84Measure --parallel 4
+      - run: ./build/Release/Butter84Measure.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Butter84-response
+          path: butter84-response.csv

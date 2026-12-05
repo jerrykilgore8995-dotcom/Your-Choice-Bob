@@ -67,3 +67,8 @@ juce_add_plugin(Butter84 COMPANY_NAME "Bob Audio" PLUGIN_MANUFACTURER_CODE BobA 
 target_sources(Butter84 PRIVATE CharacterRack.cpp)
 target_compile_definitions(Butter84 PRIVATE RACK_MODE=4 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(Butter84 PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
+
+# Processor-level regression test (same shared source as the VST3).
+add_executable(Butter84Measure EXCLUDE_FROM_ALL tests/Butter84Measure.cpp CharacterRack.cpp)
+target_compile_definitions(Butter84Measure PRIVATE RACK_MODE=4 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+target_link_libraries(Butter84Measure PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
