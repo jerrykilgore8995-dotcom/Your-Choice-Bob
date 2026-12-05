@@ -6,19 +6,29 @@ using namespace juce;
 constexpr int mode=RACK_MODE;
 struct Param {const char* id; const char* name; float lo,hi,def;};
 static constexpr Param common[]={{"input","INPUT dB",-18,18,0},{"output","OUTPUT dB",-18,18,0},{"mix","MIX %",0,100,100}};
-static constexpr Param controls[4][7]={
+static constexpr Param controls[5][7]={
 {{"a","FLUX",0,100,25},{"b","BIAS",0,100,50},{"c","HEAD BUMP",0,100,20},{"d","SPEED Hz",35,110,65},{"e","HF LOSS",0,100,15},{"f","DENSITY",0,100,20},{"g","ASYMMETRY",0,100,15}},
 {{"a","THRESHOLD dB",-60,0,-24},{"b","FREQ Hz",1800,12000,5500},{"c","RANGE dB",0,18,6},{"d","ATTACK ms",0.2,30,3},{"e","RELEASE ms",20,350,100},{"f","SILK",0,100,25},{"g","STEEL",0,100,15}},
 {{"a","DELAY ms",0,12,0},{"b","PHASE deg",0,180,0},{"c","FOCUS Hz",40,4000,250},{"d","POLARITY",0,1,0},{"e","IRON",0,100,20},{"f","LF BODY",0,100,10},{"g","HF DAMP",0,100,0}},
-{{"a","CROSSOVER Hz",80,500,180},{"b","WIDTH %",0,180,100},{"c","SIDE DRIVE",0,100,25},{"d","MID DRIVE",0,100,15},{"e","AIR",0,100,20},{"f","DEPTH",0,100,20},{"g","SIDE TRIM dB",-12,6,0}}};
-static constexpr const char* names[]={"MAGNETIC FORGE","SILK & STEEL","PHASECRAFT","DEPTH CHARGE"};
-static constexpr const char* subtitles[]={"MAGNETIC RECORDING AMPLIFIER","DUAL CHARACTER DYNAMIC FILTER","MICROPHONE ALIGNMENT AMPLIFIER","STEREOPHONIC DEPTH MATRIX"};
+{{"a","CROSSOVER Hz",80,500,180},{"b","WIDTH %",0,180,100},{"c","SIDE DRIVE",0,100,25},{"d","MID DRIVE",0,100,15},{"e","AIR",0,100,20},{"f","DEPTH",0,100,20},{"g","SIDE TRIM dB",-12,6,0}},
+{{"a","CAPSULE dB",0,10,4},{"b","FOCUS Hz",6000,10000,8000},{"c","SMOOTH dB",0,10,4},{"d","SENS dB",-30,0,-12},{"e","FET",0,100,25},{"f","IRON",0,100,20},{"g","SHEEN dB",0,4,1}}};
+static constexpr const char* names[]={"MAGNETIC FORGE","SILK & STEEL","PHASECRAFT","DEPTH CHARGE","BUTTER 84"};
+static constexpr const char* subtitles[]={"MAGNETIC RECORDING AMPLIFIER","DUAL CHARACTER DYNAMIC FILTER","MICROPHONE ALIGNMENT AMPLIFIER","STEREOPHONIC DEPTH MATRIX","SDC VOICING AMPLIFIER"};
 static float db(float x){return std::pow(10.f,x/20.f);}
 static float lp(float x,float& z,float f,float sr){z+=(1-std::exp(-6.2831853f*std::min(f,sr*.45f)/sr))*(x-z);return z;}
 static float sat(float x,float drive,float bias){float k=1+drive*5;return (std::tanh(k*x+bias)-std::tanh(bias))/(k*(1-std::tanh(bias)*std::tanh(bias)));}
 struct Engine {
- float low=0, high=0, aux=0, env=0, dc=0, ap=0; std::vector<float> delay; int pos=0;
- void reset(int n){low=high=aux=env=dc=ap=0;delay.assign(n,0);pos=0;}
+ float low=0, high=0, aux=0, env=0, dc=0, ap=0;
+ float z1=0,z2=0,iron=0,air=0,prevF=0,prevI=0;
+ // Antiderivative antialiasing, normalized small-signal asymmetric soft saturation.
+ static float aa(float x,float& prev,float drive,float bias){
+   float k=1+drive*4, norm=k*(1-std::tanh(bias)*std::tanh(bias));
+   auto primitive=[&](float v){float u=k*v+bias;float a=std::abs(u);return (a+std::log1p(std::exp(-2*a))-.69314718056f)/k-std::tanh(bias)*v;};
+   float d=x-prev, mid=(x+prev)*.5f;
+   float y=std::abs(d)>.0005f?(primitive(x)-primitive(prev))/(d*norm):(std::tanh(k*mid+bias)-std::tanh(bias))/norm;
+   prev=x;return y;
+ } std::vector<float> delay; int pos=0;
+ void reset(int n){low=high=aux=env=dc=ap=z1=z2=iron=air=prevF=prevI=0;delay.assign(n,0);pos=0;}
  float tick(float x,const std::array<float,7>& p,float sr,float linked,float& reduction){
    float y=x;
    if constexpr(mode==0){
@@ -53,6 +63,23 @@ struct Engine {
      y+=lp(y,low,110,sr)*p[5]*.006f;
      y=sat(y,p[4]*.01f,.12f);
      y+=(lp(y,high,6500,sr)-y)*p[6]*.01f;
+   } else if constexpr(mode==4){
+     // Broad peaking compensation with independently controlled dynamic depth.
+     float target=std::min(p[2],std::max(0.f,linked-p[3])*.8f);
+     env+=(1-std::exp(-1/(sr*(target>env?.0025f:.085f))))*(target-env);
+     reduction=std::max(reduction,env);
+     float A=db(-(p[0]+env)*.5f), w=6.2831853f*std::min(p[1],sr*.42f)/sr;
+     float alpha=std::sin(w)/(2*.85f), co=std::cos(w), den=1+alpha/A;
+     float b0=(1+alpha*A)/den,b1=-2*co/den,b2=(1-alpha*A)/den,a1=b1,a2=(1-alpha/A)/den;
+     y=b0*x+z1;z1=b1*x-a1*y+z2;z2=b2*x-a2*y;
+     float f=p[4]*.01f, m=p[5]*.01f;
+     float fet=aa(y,prevF,f,.22f*f);
+     // ADAA introduces averaging; blended response requires measurement.
+     y+=(fet-y)*f;
+     float bass=lp(y,iron,150,sr);
+     float colored=aa(bass,prevI,m,.05f*m);
+     y+=(colored-bass)*m;
+     y+=(y-lp(y,air,13500,sr))*(db(p[6])-1);
    }
    return y;
  }
@@ -100,11 +127,17 @@ public:
        y[0]=ms+ss;y[1]=ms-ss;
        gr=std::max(gr,std::abs(ss));
      }else{
-       float linked=0;
-       if constexpr(mode==1)for(int c=0;c<ch;++c){
+       float linked=mode==4?-100.f:0.f;
+       if constexpr(mode==1||mode==4)for(int c=0;c<ch;++c){
          float v=x[c]*in;
-         float b=lp(v,detector[c],std::min(p[1]*1.5f,sr*.4f),sr)-lp(v,detector2[c],p[1]*.65f,sr);
-         linked=std::max(linked,std::abs(b));
+         float b=lp(v,detector[c],std::min(p[1]*1.5f,sr*.45f),sr)-lp(v,detector2[c],p[1]*.65f,sr);
+         if constexpr(mode==4){
+           float h=std::abs(b), total=std::abs(v);
+           e[c].low+=(1-std::exp(-1/(sr*.012f)))*(h-e[c].low);
+           e[c].high+=(1-std::exp(-1/(sr*.012f)))*(total-e[c].high);
+           // Spectral prominence relative to broadband level, not absolute loudness.
+           linked=std::max(linked,20*std::log10(std::max(e[c].low,1e-8f)/std::max(e[c].high,1e-7f)));
+         }else linked=std::max(linked,std::abs(b));
        }
        for(int c=0;c<ch;++c)y[c]=e[c].tick(x[c]*in,p,sr,linked,gr);
      }
@@ -142,8 +175,8 @@ class Panel:public AudioProcessorEditor,private Timer{
  Colour panel,accent;Image metal;
 public:
  Panel(Rack& r):AudioProcessorEditor(r),p(r){
-  const uint32 backgrounds[]={0xff46372d,0xff233d43,0xff30363e,0xff322b40};
-  const uint32 accents[]={0xffe5b775,0xff8cd5cb,0xffe7c665,0xffdbabdf};
+  const uint32 backgrounds[]={0xff46372d,0xff233d43,0xff30363e,0xff322b40,0xff4b473a};
+  const uint32 accents[]={0xffe5b775,0xff8cd5cb,0xffe7c665,0xffdbabdf,0xfff3d89a};
   panel=Colour(backgrounds[mode]);accent=Colour(accents[mode]);lf.accent=accent;
   for(int i=0;i<10;++i){auto par=i<3?common[i]:controls[mode][i-3];auto& s=knobs[i];s.setLookAndFeel(&lf);s.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);s.setTextBoxStyle(Slider::TextBoxBelow,false,72,17);s.setColour(Slider::textBoxTextColourId,Colour(0xffe2dfd5));s.setColour(Slider::textBoxBackgroundColourId,Colour(0xff101214));s.setColour(Slider::textBoxOutlineColourId,Colour(0xff696b6b));s.setNumDecimalPlacesToDisplay(i>=3&&par.hi>100?0:1);addAndMakeVisible(s);labels[i].setText(par.name,dontSendNotification);labels[i].setJustificationType(Justification::centred);labels[i].setFont(Font(11.f,Font::bold));labels[i].setColour(Label::textColourId,Colour(0xffe9e5d9));addAndMakeVisible(labels[i]);links[i]=std::make_unique<AudioProcessorValueTreeState::SliderAttachment>(p.state,par.id,s);}
   setSize(1140,mode==2?220:340);startTimerHz(24);
@@ -162,7 +195,7 @@ public:
   g.setColour(panel.brighter(.65f));g.drawRect(26,5,getWidth()-52,getHeight()-10,1);g.setColour(Colour(0xff141517));g.drawHorizontalLine(getHeight()-7,26,getWidth()-26);
   g.setColour(accent);g.setFont(Font(24.f,Font::bold));g.drawText(names[mode],44,15,460,32,Justification::centredLeft);
   g.setColour(Colour(0xffe4ded1));g.setFont(Font(12.f,Font::bold));g.drawText(subtitles[mode],45,48,500,18,Justification::centredLeft);
-  g.setFont(Font(11.f));g.drawText("BOB AUDIO  /  SERIES 04",getWidth()-260,15,210,20,Justification::centredRight);
+  g.setFont(Font(11.f));g.drawText("BOB AUDIO  /  CHARACTER RACK",getWidth()-260,15,210,20,Justification::centredRight);
   if(mode!=2){
     auto meterBox=Rectangle<float>(575,39,490,91);g.setColour(Colour(0xff090a0b));g.fillRoundedRectangle(meterBox.expanded(5),5);g.setGradientFill(ColourGradient(Colour(0xffe9d4a0),575,39,Colour(0xff9e794b),575,130,false));g.fillRoundedRectangle(meterBox,2);
     float v=std::clamp((20*std::log10(std::max(p.peak.load(),.00001f))+36)/36,0.f,1.f);

@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [MagneticForge, SilkSteel, Phasecraft, DepthCharge]
+        target: [MagneticForge, SilkSteel, Phasecraft, DepthCharge, Butter84]
     steps:
       - uses: actions/checkout@v4
       - run: cmake -S . -B build -A x64
