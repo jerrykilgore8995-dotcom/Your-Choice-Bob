@@ -1,0 +1,7 @@
+# Character Rack — development preview
+Four independent native JUCE VST3 targets. Existing targets retained. Original bounded analog-inspired DSP, not measured circuit replicas.
+- Magnetic Forge: level-dependent compression, asymmetric saturation, head bump and HF damping. Start flux 25, density 20 on drums, acoustic guitar or mix bus.
+- Silk & Steel: linked band detector, adjustable attack/release/range, dynamic band subtraction and asymmetric color. Start 5.5 kHz, range 6 dB for vocal or cymbal harshness.
+- Phasecraft: fractional delay 0–12 ms, polarity, first-order all-pass blend, saturation and tone. Intermediate phase-blend positions alter magnitude; not a calibrated phase rotation in degrees. Use 100% mix for alignment; delay intentionally not reported as host latency. Use on earlier mic. Polarity is a thresholded control.
+- Depth Charge: M/S matrix, low side rejection, side/mid nonlinear color, air and depth shaping. Mono input retains mid path. Check mono compatibility.
+All controls automated and saved. Procedural brushed metal rack editors with machined knobs and output meters (Phasecraft has delay readout). These are first-pass designs, not photo-derived faceplates. Nonlinear stages currently run at host rate; alias performance needs improvement and measurement. No build, host, listening, THD, CPU or phase validation claimed. Windows build matrix stages independent bundles. Prior repository workflows may also run on CMake changes.

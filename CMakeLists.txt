@@ -43,3 +43,23 @@ juce_add_plugin(Crown COMPANY_NAME "Bob Audio" PLUGIN_MANUFACTURER_CODE BobA PLU
 target_sources(Crown PRIVATE ConsoleSuite.cpp)
 target_compile_definitions(Crown PRIVATE BOB_MODE=3 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(Crown PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
+
+juce_add_plugin(MagneticForge COMPANY_NAME "Bob Audio" PLUGIN_MANUFACTURER_CODE BobA PLUGIN_CODE MgFg FORMATS VST3 PRODUCT_NAME "MAGNETIC FORGE" IS_SYNTH FALSE NEEDS_MIDI_INPUT FALSE NEEDS_MIDI_OUTPUT FALSE COPY_PLUGIN_AFTER_BUILD FALSE)
+target_sources(MagneticForge PRIVATE CharacterRack.cpp)
+target_compile_definitions(MagneticForge PRIVATE RACK_MODE=0 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+target_link_libraries(MagneticForge PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
+
+juce_add_plugin(SilkSteel COMPANY_NAME "Bob Audio" PLUGIN_MANUFACTURER_CODE BobA PLUGIN_CODE SkSt FORMATS VST3 PRODUCT_NAME "SILK & STEEL" IS_SYNTH FALSE NEEDS_MIDI_INPUT FALSE NEEDS_MIDI_OUTPUT FALSE COPY_PLUGIN_AFTER_BUILD FALSE)
+target_sources(SilkSteel PRIVATE CharacterRack.cpp)
+target_compile_definitions(SilkSteel PRIVATE RACK_MODE=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+target_link_libraries(SilkSteel PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
+
+juce_add_plugin(Phasecraft COMPANY_NAME "Bob Audio" PLUGIN_MANUFACTURER_CODE BobA PLUGIN_CODE PhCr FORMATS VST3 PRODUCT_NAME "PHASECRAFT" IS_SYNTH FALSE NEEDS_MIDI_INPUT FALSE NEEDS_MIDI_OUTPUT FALSE COPY_PLUGIN_AFTER_BUILD FALSE)
+target_sources(Phasecraft PRIVATE CharacterRack.cpp)
+target_compile_definitions(Phasecraft PRIVATE RACK_MODE=2 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+target_link_libraries(Phasecraft PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
+
+juce_add_plugin(DepthCharge COMPANY_NAME "Bob Audio" PLUGIN_MANUFACTURER_CODE BobA PLUGIN_CODE DpCg FORMATS VST3 PRODUCT_NAME "DEPTH CHARGE" IS_SYNTH FALSE NEEDS_MIDI_INPUT FALSE NEEDS_MIDI_OUTPUT FALSE COPY_PLUGIN_AFTER_BUILD FALSE)
+target_sources(DepthCharge PRIVATE CharacterRack.cpp)
+target_compile_definitions(DepthCharge PRIVATE RACK_MODE=3 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+target_link_libraries(DepthCharge PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
