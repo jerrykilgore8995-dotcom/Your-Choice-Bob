@@ -12,7 +12,7 @@ static constexpr Param controls[5][7]={
 {{"a","THRESHOLD dB",-60,0,-24},{"b","FREQ Hz",1800,12000,5500},{"c","RANGE dB",0,18,6},{"d","ATTACK ms",0.2,30,3},{"e","RELEASE ms",20,350,100},{"f","SILK",0,100,25},{"g","STEEL",0,100,15}},
 {{"a","DELAY ms",0,12,0},{"b","PHASE deg",0,180,0},{"c","FOCUS Hz",40,4000,250},{"d","POLARITY",0,1,0},{"e","IRON",0,100,20},{"f","LF BODY",0,100,10},{"g","HF DAMP",0,100,0}},
 {{"a","CROSSOVER Hz",80,500,180},{"b","WIDTH %",0,180,100},{"c","SIDE DRIVE",0,100,25},{"d","MID DRIVE",0,100,15},{"e","AIR",0,100,20},{"f","DEPTH",0,100,20},{"g","SIDE TRIM dB",-12,6,0}},
-{{"a","CORRECT %",0,100,85},{"b","MAX CUT dB",0,12,8},{"c","SMOOTH dB",0,6,2},{"d","ADAPT sec",1,15,5},{"e","HOLD",0,1,0},{"f","IRON",0,100,20},{"g","PROFILE dB",0,8,3}}};
+{{"a","CORRECT %",0,100,100},{"b","MAX CUT dB",0,12,8},{"c","SMOOTH dB",0,6,2},{"d","ADAPT sec",1,15,5},{"e","HOLD",0,1,0},{"f","IRON",0,100,20},{"g","ADAPT MAX dB",0,6,2}}};
 static constexpr const char* names[]={"MAGNETIC FORGE","SILK & STEEL","PHASECRAFT","DEPTH CHARGE","BUTTER 84"};
 static constexpr const char* subtitles[]={"MAGNETIC RECORDING AMPLIFIER","DUAL CHARACTER DYNAMIC FILTER","MICROPHONE ALIGNMENT AMPLIFIER","STEREOPHONIC DEPTH MATRIX","SDC VOICING AMPLIFIER"};
 static float db(float x){return std::pow(10.f,x/20.f);}
@@ -22,6 +22,17 @@ struct Engine {
  float low=0, high=0, aux=0, env=0, dc=0, ap=0;
  float z1=0,z2=0,iron=0,air=0,prevF=0,prevI=0;
  float focus=8000, width=.85f, learned=0, fast=0;
+ static constexpr int taps=257, latency=128;
+ std::array<float,taps> history{}, baseline{}, extra{}; int cursor=0; float alignedDry=0;
+ void prepareProfile(float sr){
+   history.fill(0); baseline.fill(0); extra.fill(0);cursor=0;
+   constexpr float hz[]={0,3000,4000,5000,6000,7000,8000,9000,10000,12000,14000,16000,20000,24000};
+   constexpr float cut[]={0,0,1.3f,3.3f,3.3f,4.7f,5,4,2.4f,.4f,0,0,0,0};
+   constexpr int N=2048;
+   for(int k=0;k<=N/2;++k){float f=k*sr/N;int j=0;while(j<12&&f>hz[j+1])++j;float t=std::clamp((f-hz[j])/(hz[j+1]-hz[j]),0.f,1.f);float d=cut[j]+t*(cut[j+1]-cut[j]);float a=db(-d)-1;float b=(db(-1.f)-1)*d/5;float weight=(k==0||k==N/2?1.f:2.f)/N;
+     for(int n=0;n<taps;++n){float w=.5f-.5f*std::cos(6.2831853f*n/(taps-1));float v=weight*w*std::cos(6.2831853f*k*(n-latency)/N);baseline[n]+=a*v;extra[n]+=b*v;}
+   }
+ }
  // Antiderivative antialiasing, normalized small-signal asymmetric soft saturation.
  static float aa(float x,float& prev,float drive,float bias){
    float k=1+drive*4, norm=k*(1-std::tanh(bias)*std::tanh(bias));
@@ -66,20 +77,24 @@ struct Engine {
      y+=(sat(y,p[4]*.01f,.12f)-y)*p[4]*.01f;
      y+=(lp(y,high,6500,sr)-y)*p[6]*.01f;
    } else if constexpr(mode==4){
-     // Broad peaking compensation with independently controlled dynamic depth.
      float target=std::min(p[2],std::max(0.f,linked)*.5f);
      env+=(1-std::exp(-1/(sr*(target>env?.0025f:.085f))))*(target-env);
-     reduction=std::max(reduction,env);
-     float A=db(-std::min(p[1],(p[6]+learned)*p[0]*.01f+env)*.5f), w=6.2831853f*std::min(focus,sr*.42f)/sr;
-     float alpha=std::sin(w)/(2*width), co=std::cos(w), den=1+alpha/A;
-     float b0=(1+alpha*A)/den,b1=-2*co/den,b2=(1-alpha*A)/den,a1=b1,a2=(1-alpha/A)/den;
-     y=b0*x+z1;z1=b1*x-a1*y+z2;z2=b2*x-a2*y;
+     float strength=std::min(p[0]*.01f,p[1]/5.f);
+     float add=std::min(std::max(0.f,p[1]-5*strength),std::min(p[6],learned)+env);
+     history[cursor]=x; alignedDry=history[(cursor+taps-latency)%taps];
+     float base=0, residual=0;int index=cursor;
+     for(int i=0;i<taps;++i){base+=history[index]*baseline[i];residual+=history[index]*extra[i];if(--index<0)index=taps-1;}
+     cursor=(cursor+1)%taps;
+     // Scale the additional cut in linear gain, preserving the same protected upper octave.
+     float extraScale=db(-5*strength)*(db(-add)-1)/(db(-1)-1);
+     y=alignedDry+base*strength+residual*extraScale;
+     reduction=std::max(reduction,5*strength+add);
      float m=p[5]*.01f;
      float bass=lp(y,iron,220,sr);
      float old=prevI;
      float colored=aa(bass,prevI,m,.05f*m);
      y+=(colored-(old+bass)*.5f)*m;
-     reduction=std::max(reduction,std::min(p[1],(p[6]+learned)*p[0]*.01f+env));
+
    }
    return y;
  }
@@ -137,7 +152,7 @@ public:
  int getNumPrograms()override{return 1;}int getCurrentProgram()override{return 0;}void setCurrentProgram(int)override{} const String getProgramName(int)override{return {};}void changeProgramName(int,const String&)override{}
  bool isBusesLayoutSupported(const BusesLayout& l)const override {auto o=l.getMainOutputChannelSet();return (o==AudioChannelSet::mono()||o==AudioChannelSet::stereo())&&o==l.getMainInputChannelSet();}
  void prepareToPlay(double s,int)override{
-   sr=(float)s;for(auto& q:e)q.reset((int)(sr*.015)+8);detector={};detector2={};dryDc={};sideLow={};midLow=sideAir=0;bands={};analysisCount=0;
+   sr=(float)s;for(auto& q:e){q.reset((int)(sr*.015)+8);if constexpr(mode==4)q.prepareProfile(sr);}if constexpr(mode==4)setLatencySamples(Engine::latency);detector={};detector2={};dryDc={};sideLow={};midLow=sideAir=0;bands={};analysisCount=0;
    for(int i=0;i<10;++i){sm[i].reset(s,.025);sm[i].setCurrentAndTargetValue(value(i));}
  }
  float value(int i){return state.getRawParameterValue(i<3?common[i].id:controls[mode][i-3].id)->load();}
@@ -173,7 +188,8 @@ public:
      }
      for(int c=0;c<ch;++c){
        float wet=y[c]-lp(y[c],dryDc[c],8,sr);
-       float v=(x[c]*(1-mix)+wet*mix)*out;
+       float dry=mode==4?e[c].alignedDry/std::max(in,1e-9f):x[c];
+       float v=(dry*(1-mix)+wet*mix)*out;
        if(!std::isfinite(v))v=0;
        buf.setSample(c,n,v);pk=std::max(pk,std::abs(v));
      }
@@ -232,7 +248,7 @@ public:
     g.setColour(Colour(0xff30271d));for(int i=0;i<=12;++i){float xx=600+i*36;g.drawLine(xx,55,xx,65,i%3==0?2.f:1.f);if(i%3==0){g.setFont(10);g.drawText(String(-36+i*3),int(xx)-15,67,30,12,Justification::centred);}}
     g.setColour(Colour(0xffa32f22));g.drawLine(820,120,600+432*v,53,2.2f);g.setColour(Colour(0xff30271d));g.fillEllipse(814,114,12,12);g.setFont(Font(11.f,Font::bold));g.drawText("OUTPUT LEVEL  /  dBFS",610,103,420,15,Justification::centred);
   }else{g.setColour(Colour(0xff111615));g.fillRoundedRectangle(44,88,150,89,5);g.setColour(accent);g.setFont(Font(22.f,Font::bold));g.drawText(String(p.value(3),2)+" ms",45,94,148,35,Justification::centred);g.setFont(12);g.drawText("ALIGNMENT DELAY",45,135,148,24,Justification::centred);}
-  if constexpr(mode==4){g.setColour(accent);g.setFont(Font(15.f,Font::bold));g.drawText("AUTO "+String(p.publishedFocus.load(),0)+" Hz   /   CUT "+String(p.meter.load(),1)+" dB",45,88,470,28,Justification::centredLeft);}
+  if constexpr(mode==4){g.setColour(accent);g.setFont(Font(15.f,Font::bold));g.drawText( "SDC PROFILE   /   CUT "+String(p.meter.load(),1)+" dB",45,88,470,28,Justification::centredLeft);}
   g.setColour(accent);g.fillEllipse(getWidth()-62.f,getHeight()-25.f,8,8);
   g.setColour(Colour(0xffc9c5ba));g.setFont(10);g.drawText("POWER",getWidth()-108,getHeight()-28,42,14,Justification::centred);
  }
